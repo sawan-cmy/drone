@@ -1,0 +1,29 @@
+# Python environment
+venv/
+.venv/
+__pycache__/
+*.py[cod]
+*$py.class
+
+# Editor files
+.vscode/
+.idea/
+*.swp
+*.swo
+*.bak
+
+# Logs and runtime files
+audit_log.jsonl
+*.log
+
+# Distribution / packaging
+build/
+dist/
+*.egg-info/
+
+# OS files
+.DS_Store
+Thumbs.db
+
+# Test output
+.pytest_cache/
