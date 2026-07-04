@@ -285,6 +285,14 @@ class MAVLinkBackend(DroneBackend):
                         self._gps_data["vy"] = msg.vy / 100.0
                         self._gps_data["vz"] = msg.vz / 100.0
 
+                        # Initialize home position on first valid GPS fix if not already set
+                        if self._home_position is None and self._gps_data["lat"] != 0.0:
+                            self._home_position = Position3D(
+                                x=self._gps_data["lat"],
+                                y=self._gps_data["lon"],
+                                z=self._gps_data["alt"],
+                            )
+
                     elif msg_type == "GPS_RAW_INT":
                         self._gps_data["satellites"] = msg.satellites_visible
                         self._gps_data["fix_type"] = msg.fix_type
@@ -376,9 +384,25 @@ class _MAVSensors(SensorInterface):
             imu = self._b._imu_data
             bat = self._b._battery_data
 
+            # Convert GPS Lat/Lon to Local NED in meters relative to home position
+            if self._b._home_position is not None:
+                lat_0 = self._b._home_position.x
+                lon_0 = self._b._home_position.y
+                
+                # Flat earth projection coordinates in meters
+                lat_rad = math.radians(lat_0)
+                meters_per_lat = 111132.95
+                meters_per_lon = 111412.84 * math.cos(lat_rad)
+                
+                x = (gps["lat"] - lat_0) * meters_per_lat
+                y = (gps["lon"] - lon_0) * meters_per_lon
+            else:
+                x = gps["lat"]
+                y = gps["lon"]
+
             position = Position3D(
-                x=gps["lat"],   # In real system, convert to local NED
-                y=gps["lon"],
+                x=x,
+                y=y,
                 z=gps["alt"],
             )
             velocity = Velocity3D(

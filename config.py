@@ -209,3 +209,22 @@ CAMERA_FPS: int = 15
 LIDAR_SERIAL_PORT: str = "/dev/ttyS0"
 LIDAR_BAUD: int = 115200
 LIDAR_ORIENTATION: str = "down"  # "down" for altitude, "forward" for obstacle
+
+# ──────────────────────────────────────────────
+# ARTIFICIAL POTENTIAL FIELD (APF) CONSTANTS
+# ──────────────────────────────────────────────
+APF_K_ATT: float = 1.5           # Attractive force gain
+APF_K_REP_DRONE: float = 800.0    # Repulsive force gain for other drones
+APF_K_REP_HUMAN: float = 3000.0   # Repulsive force gain for humans
+APF_K_FENCE: float = 1500.0       # Repulsive force gain for geofence walls
+APF_DIST_TRANSITION: float = 15.0 # Distance threshold to switch attraction modes
+APF_INFLUENCE_DRONE: float = 25.0 # Max distance at which drone-repulsion triggers (meters)
+APF_INFLUENCE_HUMAN: float = 70.0 # Max distance at which human-repulsion triggers (meters)
+APF_FENCE_BUF: float = 60.0       # Max distance at which geofence-repulsion triggers (meters)
+
+# ──────────────────────────────────────────────
+# ACTIVE WIND OBSERVER & COMPENSATION
+# ──────────────────────────────────────────────
+WIND_OBSERVER_ALPHA: float = 0.2  # Observer smoothing filter coefficient [0.1, 0.3]
+WIND_COMP_GAIN: float = 1.0       # Feedforward compensation gain [0.0, 1.0]
+

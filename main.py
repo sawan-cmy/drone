@@ -208,7 +208,7 @@ class AutonomousDronePipeline:
             rationale_chain.append("Shield: no override")
 
         # 10. Execute final command
-        final_command = self._controller.execute(final_command, drone_state)
+        final_command = self._controller.execute(final_command, drone_state, world_state)
         self._sim.apply_command(final_command)
 
         # 11. Create and log audit record

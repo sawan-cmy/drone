@@ -88,6 +88,7 @@ class SymbolicVerifier:
             self.check_battery_margin(intent, world_state),
             self.check_confidence(intent, target_obj),
             self.check_wind_safety(intent, world_state),
+            self.check_trajectory_reachability(intent, target_obj, world_state),
         ]
 
         all_passed = True
@@ -339,6 +340,134 @@ class SymbolicVerifier:
             )
 
         return (True, f"WIND: {wind:.1f}m/s within safe limits.")
+
+    def check_trajectory_reachability(
+        self,
+        intent: Intent,
+        target_obj: Optional[TrackedObject],
+        world_state: WorldState,
+    ) -> Tuple[bool, str]:
+        """
+        CONSTRAINT 7: Predictive trajectory verification (Reachability Analysis).
+        
+        Simulate the drone's flight path over the intent's time horizon.
+        At each step, verify geofence, human safety, drone-drone collisions,
+        and dynamic RTH battery margin.
+        """
+        T = intent.time_horizon
+        dt_step = 1.0  # 1-second simulation step size
+        steps = int(math.ceil(T / dt_step))
+        
+        drone_pos = world_state.drone_state.position
+        battery = world_state.drone_state.battery
+        
+        # Determine cruise speed (matching the controller's logic)
+        cruise_speed = min(config.MAX_SPEED, intent.constraints.max_altitude / 10.0)
+        
+        current_drone_pos = drone_pos
+        current_battery = battery
+        
+        (min_x, min_y), (max_x, max_y) = config.GEOFENCE_BOUNDS
+        
+        for step in range(1, steps + 1):
+            t = step * dt_step
+            
+            # 1. Project target position
+            if intent.intent_type == IntentType.TRACK and target_obj is not None:
+                target_pos_t = Position3D(
+                    x=target_obj.position.x + target_obj.velocity.vx * t,
+                    y=target_obj.position.y + target_obj.velocity.vy * t,
+                    z=target_obj.position.z + target_obj.velocity.vz * t,
+                )
+            else:
+                target_pos_t = current_drone_pos  # Stationary or hover
+                
+            # 2. Project drone position towards projected target
+            dx = target_pos_t.x - current_drone_pos.x
+            dy = target_pos_t.y - current_drone_pos.y
+            dz = target_pos_t.z - current_drone_pos.z
+            dist = (dx**2 + dy**2 + dz**2)**0.5
+            
+            if dist > 0.1:
+                v_x = (dx / dist) * cruise_speed
+                v_y = (dy / dist) * cruise_speed
+                v_z = (dz / dist) * cruise_speed
+            else:
+                v_x, v_y, v_z = 0.0, 0.0, 0.0
+                
+            current_drone_pos = Position3D(
+                x=current_drone_pos.x + v_x * dt_step,
+                y=current_drone_pos.y + v_y * dt_step,
+                z=current_drone_pos.z + v_z * dt_step,
+            )
+            
+            # 3. Project battery capacity
+            drain = (config.BATTERY_DRAIN_RATE + config.BATTERY_DRAIN_PER_SPEED * cruise_speed) * dt_step
+            current_battery = max(0.0, current_battery - drain)
+            
+            # 4. Geofence violation check
+            if (
+                current_drone_pos.x < min_x
+                or current_drone_pos.x > max_x
+                or current_drone_pos.y < min_y
+                or current_drone_pos.y > max_y
+            ):
+                return (
+                    False,
+                    f"TRAJECTORY_GEOFENCE: Projected geofence breach at t={t:.1f}s "
+                    f"at position ({current_drone_pos.x:.1f}, {current_drone_pos.y:.1f}).",
+                )
+                
+            # 5. Human buffer breach check
+            for obj in world_state.objects:
+                if obj.type == "human":
+                    h_pos_t = Position3D(
+                        x=obj.position.x + obj.velocity.vx * t,
+                        y=obj.position.y + obj.velocity.vy * t,
+                        z=obj.position.z + obj.velocity.vz * t,
+                    )
+                    dist_to_human = current_drone_pos.distance_2d(h_pos_t)
+                    if dist_to_human < 50.0:
+                        return (
+                            False,
+                            f"TRAJECTORY_HUMAN_PROXIMITY: Projected to breach human safety zone "
+                            f"(dist={dist_to_human:.1f}m) around {obj.id} at t={t:.1f}s.",
+                        )
+                        
+            # 6. Drone-to-drone collision check
+            for obj in world_state.objects:
+                if obj.type == "drone" and obj.id != intent.target_id:
+                    o_pos_t = Position3D(
+                        x=obj.position.x + obj.velocity.vx * t,
+                        y=obj.position.y + obj.velocity.vy * t,
+                        z=obj.position.z + obj.velocity.vz * t,
+                    )
+                    dist_to_drone = current_drone_pos.distance_to(o_pos_t)
+                    if dist_to_drone < 15.0:
+                        return (
+                            False,
+                            f"TRAJECTORY_COLLISION_RISK: Projected to intercept other drone "
+                            f"{obj.id} at t={t:.1f}s (dist={dist_to_drone:.1f}m).",
+                        )
+                        
+            # 7. Dynamic battery margin check
+            home = Position3D(*config.HOME_POSITION)
+            rth_distance = current_drone_pos.distance_to(home)
+            time_to_home = rth_distance / max(config.MAX_SPEED, 1.0)
+            battery_for_rth = (
+                config.BATTERY_DRAIN_RATE * time_to_home
+                + config.BATTERY_DRAIN_PER_SPEED * config.MAX_SPEED * time_to_home
+            )
+            required_battery = battery_for_rth + config.BATTERY_RETURN_MARGIN
+            
+            if current_battery < required_battery:
+                return (
+                    False,
+                    f"TRAJECTORY_BATTERY_MARGIN: Projected battery {current_battery:.1f}% "
+                    f"insufficient at t={t:.1f}s. Need {required_battery:.1f}% for RTH.",
+                )
+                
+        return (True, "TRAJECTORY: Projected path is collision-free and has safe margins.")
 
     # ── Helpers ──
 
