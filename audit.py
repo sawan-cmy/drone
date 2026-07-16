@@ -63,6 +63,11 @@ class AuditLogger:
         """Returns False if logging has failed. Safety shield should check this."""
         return self._log_healthy
 
+    def mark_unhealthy(self, reason: str) -> None:
+        """Mark the audit/actuation chain unhealthy for the safety shield."""
+        self._log_healthy = False
+        print(f"[AUDIT CRITICAL] {reason}", file=sys.stderr)
+
     def log(self, record: AuditRecord) -> bool:
         """
         Write an AuditRecord to the log file.

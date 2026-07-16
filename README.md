@@ -116,3 +116,26 @@ Execute the full test suite (76 tests covering verification, integration, potent
 ```bash
 python -m pytest tests -v
 ```
+
+
+## Real MAVLink Hardware
+
+Install the test and MAVLink extras before connecting to a Pixhawk:
+
+```bash
+pip install -e .[dev,mavlink]
+```
+
+Connect and run preflight without arming motors:
+
+```bash
+python run.py --hardware --port COM3 --baud 115200
+```
+
+Run the live autonomy loop only when the aircraft is physically secured, RC kill switch is verified, and the operator intends to arm:
+
+```bash
+python run.py --hardware-run --arm --port COM3 --baud 115200 --ticks 20
+```
+
+`--hardware` only connects, reads health, and runs preflight. `--hardware-run` refuses to start unless `--arm` is present. The live path uses the same `AutonomousDronePipeline` as simulation, but the sensor reads and actuator commands go through `MAVLinkBackend`.

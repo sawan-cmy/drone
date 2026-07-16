@@ -104,31 +104,35 @@ class PreflightChecklist:
                 name="FC Connection",
                 severity=CheckSeverity.CRITICAL,
                 status=CheckStatus.PASS,
-                message="Simulation mode — no FC required",
+                message="Simulation mode - no FC required",
                 value="SIM",
             )
 
-        healthy = backend.sensors.is_healthy()
+        report = backend.sensors.get_health_report()
+        connected = report.get("connection") == "OK" or backend.sensors.is_healthy()
         return CheckResult(
             name="FC Connection",
             severity=CheckSeverity.CRITICAL,
-            status=CheckStatus.PASS if healthy else CheckStatus.FAIL,
-            message="Connected to Pixhawk" if healthy else "NO CONNECTION to Pixhawk!",
-            value="OK" if healthy else "FAIL",
+            status=CheckStatus.PASS if connected else CheckStatus.FAIL,
+            message="Connected to Pixhawk" if connected else "NO CONNECTION to Pixhawk!",
+            value="OK" if connected else "FAIL",
         )
 
     def _check_sensor_health(self, backend: DroneBackend) -> CheckResult:
-        """Check overall sensor health."""
+        """Check overall sensor health without conflating readings and statuses."""
         report = backend.sensors.get_health_report()
-        all_ok = all(
-            v in ("OK", True, "SIM") or isinstance(v, (int, float))
-            for v in report.values()
-        )
+        failing_statuses = {
+            key: value
+            for key, value in report.items()
+            if (key.endswith("_status") or key == "connection")
+            and value not in ("OK", True, "SIM")
+        }
+        all_ok = not failing_statuses
         return CheckResult(
             name="Sensor Health",
             severity=CheckSeverity.CRITICAL,
             status=CheckStatus.PASS if all_ok else CheckStatus.FAIL,
-            message="All sensors operational" if all_ok else f"Sensor issues: {report}",
+            message="All reported sensor statuses OK" if all_ok else f"Sensor issues: {failing_statuses}",
             value="OK" if all_ok else "DEGRADED",
         )
 
@@ -357,8 +361,13 @@ class PreflightChecklist:
 
     def _check_audit_system(self) -> CheckResult:
         """Verify audit logging is functional."""
+        import os
+        import tempfile
+
         from .audit import AuditLogger
-        logger = AuditLogger(log_path="/tmp/_preflight_test.jsonl")
+
+        log_path = os.path.join(tempfile.gettempdir(), "_preflight_test.jsonl")
+        logger = AuditLogger(log_path=log_path)
         healthy = logger.is_healthy
 
         return CheckResult(

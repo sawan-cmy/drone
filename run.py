@@ -430,87 +430,167 @@ def interactive_menu():
 # HARDWARE MODE
 # ──────────────────────────────────────────────
 
-def run_preflight(mode="simulation"):
-    """Run the pre-flight checklist."""
+def run_preflight(mode="simulation", backend=None, shutdown=True, port=None, baud=None):
+    """Run the pre-flight checklist against one backend instance."""
     from drone.hal import SimulationBackend
     from drone.preflight import PreflightChecklist, print_preflight_results
 
-    if mode == "simulation":
-        backend = SimulationBackend()
-        backend.initialize()
-    else:
-        try:
-            from drone.drivers.mavlink_driver import MAVLinkBackend
-            backend = MAVLinkBackend(
-                port=config.MAVLINK_SERIAL_PORT,
-                baud=config.MAVLINK_SERIAL_BAUD,
-            )
-            if not backend.initialize():
-                print(f"  {C.RED}Failed to connect to Pixhawk!{C.RESET}")
-                return
-        except Exception as e:
-            print(f"  {C.RED}Hardware error: {e}{C.RESET}")
-            return
+    owns_backend = backend is None
+    if backend is None:
+        if mode == "simulation":
+            backend = SimulationBackend()
+        else:
+            try:
+                from drone.drivers.mavlink_driver import MAVLinkBackend
+                backend = MAVLinkBackend(
+                    port=port or config.MAVLINK_SERIAL_PORT,
+                    baud=baud or config.MAVLINK_SERIAL_BAUD,
+                )
+            except Exception as e:
+                print(f"  {C.RED}Hardware error: {e}{C.RESET}")
+                return False
+
+        if not backend.initialize():
+            print(f"  {C.RED}Failed to initialize backend.{C.RESET}")
+            return False
 
     checklist = PreflightChecklist()
     passed, results = checklist.run(backend)
     print_preflight_results(passed, results)
 
-    if mode != "simulation":
+    if owns_backend and shutdown:
         backend.shutdown()
 
+    return passed
 
-def run_hardware_connect():
-    """Attempt to connect to real Pixhawk hardware."""
-    print(f"\n{C.BOLD}{C.BLUE}  ╔══════════════════════════════════════════╗")
-    print(f"  ║  HARDWARE CONNECTION                      ║")
-    print(f"  ╚══════════════════════════════════════════╝{C.RESET}")
+
+def _print_hardware_requirements(port, baud):
     print(f"\n  {C.BOLD}Requirements:{C.RESET}")
-    print(f"    • Pixhawk flight controller connected via USB/serial")
-    print(f"    • pymavlink installed: {C.CYAN}pip install pymavlink{C.RESET}")
-    print(f"    • Serial port: {C.YELLOW}{config.MAVLINK_SERIAL_PORT}{C.RESET}")
+    print("    - Pixhawk flight controller connected via USB/serial")
+    print(f"    - pymavlink installed: {C.CYAN}pip install pymavlink{C.RESET}")
+    print(f"    - Serial port: {C.YELLOW}{port}{C.RESET}")
+    print(f"    - Baud: {C.YELLOW}{baud}{C.RESET}")
+    print("    - RC kill switch mapped and tested")
     print()
 
+
+def _check_pymavlink_installed():
     try:
         import pymavlink
-        print(f"  {C.GREEN}✓ pymavlink installed (v{pymavlink.__version__}){C.RESET}")
+        version = getattr(pymavlink, "__version__", "unknown")
+        print(f"  {C.GREEN}pymavlink installed (v{version}){C.RESET}")
+        return True
     except ImportError:
-        print(f"  {C.RED}✗ pymavlink NOT installed{C.RESET}")
+        print(f"  {C.RED}pymavlink NOT installed{C.RESET}")
         print(f"    Install with: {C.CYAN}pip install pymavlink{C.RESET}")
-        return
+        return False
 
-    port = input(f"\n  {C.BOLD}Serial port [{C.CYAN}{config.MAVLINK_SERIAL_PORT}{C.RESET}{C.BOLD}]: {C.RESET}").strip()
-    if not port:
-        port = config.MAVLINK_SERIAL_PORT
 
-    print(f"\n  {C.DIM}Connecting to {port}...{C.RESET}")
+def run_hardware_connect(port=None, baud=None):
+    """Connect to real Pixhawk hardware and run preflight without arming."""
+    port = port or config.MAVLINK_SERIAL_PORT
+    baud = baud or config.MAVLINK_SERIAL_BAUD
+
+    print(f"\n{C.BOLD}{C.BLUE}  HARDWARE CONNECTION{C.RESET}")
+    _print_hardware_requirements(port, baud)
+
+    if not _check_pymavlink_installed():
+        return False
+
+    print(f"\n  {C.DIM}Connecting to {port} at {baud}...{C.RESET}")
 
     try:
         from drone.drivers.mavlink_driver import MAVLinkBackend
-        backend = MAVLinkBackend(port=port, baud=config.MAVLINK_SERIAL_BAUD)
+        backend = MAVLinkBackend(port=port, baud=baud)
+        if not backend.initialize():
+            print(f"  {C.RED}Connection failed.{C.RESET}")
+            return False
 
-        if backend.initialize():
-            print(f"  {C.GREEN}{C.BOLD}✓ Connected to Pixhawk!{C.RESET}")
+        print(f"  {C.GREEN}{C.BOLD}Connected to Pixhawk.{C.RESET}")
+        report = backend.sensors.get_health_report()
+        print(f"\n  {C.BOLD}Sensor Health:{C.RESET}")
+        for key, val in report.items():
+            color = C.GREEN if val in ("OK", True) else C.YELLOW
+            print(f"    {key:20s}: {color}{val}{C.RESET}")
 
-            # Show sensor health
-            report = backend.sensors.get_health_report()
-            print(f"\n  {C.BOLD}Sensor Health:{C.RESET}")
-            for key, val in report.items():
-                color = C.GREEN if val in ("OK", True) else C.YELLOW
-                print(f"    {key:20s}: {color}{val}{C.RESET}")
-
-            # Run preflight
-            print()
-            run_preflight(mode="hardware")
-
-            backend.shutdown()
-        else:
-            print(f"  {C.RED}✗ Connection failed!{C.RESET}")
+        print()
+        passed = run_preflight(mode="hardware", backend=backend, shutdown=False)
+        backend.shutdown()
+        return passed
     except Exception as e:
-        print(f"  {C.RED}✗ Error: {e}{C.RESET}")
+        print(f"  {C.RED}Error: {e}{C.RESET}")
+        return False
 
 
-# ──────────────────────────────────────────────
+def run_hardware_autonomy(
+    scenario_name="normal_tracking",
+    ticks=100,
+    port=None,
+    baud=None,
+    arm=False,
+    verbose=True,
+):
+    """Run the real MAVLink autonomy loop after preflight and explicit arming."""
+    if not arm:
+        print(
+            f"  {C.RED}Refusing live MAVLink autonomy without --arm.{C.RESET}\n"
+            f"  Use {C.CYAN}--hardware{C.RESET} for connect/preflight only, or "
+            f"{C.CYAN}--hardware-run --arm{C.RESET} when the aircraft is physically safe."
+        )
+        return False
+
+    port = port or config.MAVLINK_SERIAL_PORT
+    baud = baud or config.MAVLINK_SERIAL_BAUD
+
+    print(f"\n{C.BOLD}{C.BLUE}  LIVE MAVLINK AUTONOMY{C.RESET}")
+    _print_hardware_requirements(port, baud)
+
+    if not _check_pymavlink_installed():
+        return False
+
+    from drone.drivers.mavlink_driver import MAVLinkBackend
+    from drone.scenarios import get_scenario
+
+    backend = MAVLinkBackend(port=port, baud=baud)
+    try:
+        if not backend.initialize():
+            print(f"  {C.RED}Connection failed.{C.RESET}")
+            return False
+
+        if not run_preflight(mode="hardware", backend=backend, shutdown=False):
+            print(f"  {C.RED}Preflight failed; not arming.{C.RESET}")
+            return False
+
+        if not backend.actuator.arm():
+            print(f"  {C.RED}Arm command failed.{C.RESET}")
+            return False
+
+        scenario = get_scenario(scenario_name)
+        pipeline = AutonomousDronePipeline(
+            scenario,
+            seed=42,
+            verbose=False,
+            backend=backend,
+            initialize_backend=False,
+        )
+
+        if verbose:
+            print_header_row()
+
+        start = time.time()
+        for i in range(ticks):
+            record = pipeline.tick()
+            if verbose:
+                print_tick(record, i + 1)
+            time.sleep(config.DT)
+
+        records = pipeline.audit.get_records()
+        print_summary(records, f"hardware:{scenario_name}", time.time() - start)
+        return True
+    finally:
+        backend.shutdown()
+
+
 # CLI ENTRY POINT
 # ──────────────────────────────────────────────
 
@@ -528,7 +608,8 @@ Examples:
   python run.py --all                              Run all scenarios
   python run.py --test                             Run test suite
   python run.py --preflight                        Pre-flight checklist
-  python run.py --hardware                         Connect to Pixhawk
+  python run.py --hardware                         Connect/preflight Pixhawk
+  python run.py --hardware-run --arm -t 20         Run live MAVLink autonomy
         """,
     )
     parser.add_argument("--scenario", "-s", type=str, help="Scenario name")
@@ -539,6 +620,10 @@ Examples:
     parser.add_argument("--list", "-l", action="store_true", help="List scenarios")
     parser.add_argument("--preflight", action="store_true", help="Run pre-flight checklist")
     parser.add_argument("--hardware", action="store_true", help="Connect to real Pixhawk")
+    parser.add_argument("--hardware-run", action="store_true", help="Run live MAVLink autonomy")
+    parser.add_argument("--arm", action="store_true", help="Allow hardware-run to arm motors")
+    parser.add_argument("--port", type=str, default=None, help="MAVLink serial port")
+    parser.add_argument("--baud", type=int, default=None, help="MAVLink baud rate")
 
     args = parser.parse_args()
 
@@ -574,7 +659,19 @@ Examples:
 
     if args.hardware:
         print_banner()
-        run_hardware_connect()
+        run_hardware_connect(port=args.port, baud=args.baud)
+        return
+
+    if args.hardware_run:
+        print_banner()
+        run_hardware_autonomy(
+            scenario_name=args.scenario or "normal_tracking",
+            ticks=args.ticks,
+            port=args.port,
+            baud=args.baud,
+            arm=args.arm,
+            verbose=not args.quiet,
+        )
         return
 
     if args.scenario:

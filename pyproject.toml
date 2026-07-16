@@ -1,0 +1,22 @@
+[project]
+name = "drone-autonomy"
+version = "0.1.0"
+description = "Autonomous drone safety pipeline with simulation and MAVLink hardware backends."
+requires-python = ">=3.10"
+dependencies = []
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.0",
+]
+mavlink = [
+  "pymavlink>=2.4.41",
+]
+
+[tool.pytest.ini_options]
+testpaths = ["tests"]
+pythonpath = [".."]
+
+[tool.ruff]
+line-length = 88
+target-version = "py310"
