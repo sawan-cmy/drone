@@ -47,7 +47,7 @@ To achieve **certifiable safety**, this repository implements a structured stage
 We have implemented three advanced control-theory and safety verification algorithms to ensure the system is production-ready for actual hardware (e.g., Pixhawk autopilots running ArduPilot/PX4).
 
 ### A. Predictive Reachability Verification (Trajectory Projection)
-In [symbolic_verifier.py](file:///c:/Users/sawan/Desktop/new_project/expariment/drone/symbolic_verifier.py), the verifier runs a discrete-time forward kinematic projection of the drone's position $P_d(t)$ and obstacles $P_o(t)$ over the intent's `time_horizon` $T$ (step size $\Delta t = 1.0$s):
+In [symbolic_verifier.py](symbolic_verifier.py), the verifier runs a discrete-time forward kinematic projection of the drone's position $P_d(t)$ and obstacles $P_o(t)$ over the intent's `time_horizon` $T$ (step size $\Delta t = 1.0$s):
 
 $$P_d(t+1) = P_d(t) + V_d(t) \Delta t$$
 
@@ -58,7 +58,7 @@ At each step $t$, the verifier checks:
 * **Projected Battery**: Asserting that the estimated battery capacity is sufficient to return to home (RTH) from that future coordinate.
 
 ### B. Artificial Potential Field (APF) Control (Reactive Steering)
-In [control.py](file:///c:/Users/sawan/Desktop/new_project/expariment/drone/control.py), tracking commands are converted into velocity vectors by summing attractive and repulsive virtual forces:
+In [control.py](control.py), tracking commands are converted into velocity vectors by summing attractive and repulsive virtual forces:
 
 $$\vec{v}_{cmd} = \vec{F}_{att}(q) + \sum_{j} \vec{F}_{rep, j}(q) + \vec{F}_{fence}(q)$$
 
@@ -69,7 +69,7 @@ $$\vec{v}_{cmd} = \vec{F}_{att}(q) + \sum_{j} \vec{F}_{rep, j}(q) + \vec{F}_{fen
 * **Symmetry Breaker**: If the drone and an obstacle are collinear along the tracking line, the controller injects an off-axis $y$-offset perturbation to steer the drone laterally instead of locking in a saddle point.
 
 ### C. Active Wind Observer & Drift Compensation
-To counter wind gusts in outdoor flight, [control.py](file:///c:/Users/sawan/Desktop/new_project/expariment/drone/control.py) implements a Luenberger disturbance estimator. 
+To counter wind gusts in outdoor flight, [control.py](control.py) implements a Luenberger disturbance estimator. 
 
 It measures the actual achieved velocity $v_{act}(k) = \frac{P(k) - P(k-1)}{\Delta t}$ and compares it to the previously commanded velocity $v_{cmd}(k-1)$ to calculate the instantaneous wind error:
 
@@ -87,7 +87,7 @@ $$v_{comp}(k) = \text{sat}_{v_{max}} \left( v_{cmd}(k) - K_{comp} \hat{\vec{w}}(
 
 ## 4. Production Readiness & MAVLink Integration
 
-To bridge the gap between simulation and production, the [mavlink_driver.py](file:///c:/Users/sawan/Desktop/new_project/expariment/drone/drivers/mavlink_driver.py) hardware backend includes:
+To bridge the gap between simulation and production, the [mavlink_driver.py](drivers/mavlink_driver.py) hardware backend includes:
 - **GPS-to-NED Projection**: Converts raw GPS latitude and longitude (degrees) into local NED flat-earth coordinate coordinates (meters relative to the home reference coordinate), ensuring the control and verifier math works identically in simulation and flight:
   $$x = (\text{Lat} - \text{Lat}_0) \cdot 111,132.95\text{ meters}$$
   $$y = (\text{Lon} - \text{Lon}_0) \cdot 111,412.84 \cdot \cos(\text{rad}(\text{Lat}_0))\text{ meters}$$
